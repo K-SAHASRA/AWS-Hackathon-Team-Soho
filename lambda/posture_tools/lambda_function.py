@@ -181,13 +181,29 @@ def get_current_posture_status(params: Dict) -> Dict:
             current_status = 'good'
             alert_level = 'none'
         
-        # Summary stats
-        total_slouch_time = sum(e['duration_s'] for e in slouch_events) / 60  # in minutes
-        total_imbalance_time = sum(e['duration_s'] for e in imbalance_events) / 60
+        # Summary stats - Use unique events only (deduplicate by end_time to avoid double-counting)
+        unique_slouch = {}
+        for e in slouch_events:
+            key = e['end_time']
+            if key not in unique_slouch or e['duration_s'] > unique_slouch[key]['duration_s']:
+                unique_slouch[key] = e
+        
+        unique_imbalance = {}
+        for e in imbalance_events:
+            key = e['end_time']
+            if key not in unique_imbalance or e['duration_s'] > unique_imbalance[key]['duration_s']:
+                unique_imbalance[key] = e
+        
+        total_slouch_time = sum(e['duration_s'] for e in unique_slouch.values()) / 60  # in minutes
+        total_imbalance_time = sum(e['duration_s'] for e in unique_imbalance.values()) / 60
         
         # Most common imbalance direction
-        directions = [e['direction'] for e in imbalance_events]
+        directions = [e['direction'] for e in unique_imbalance.values()]
         common_direction = max(set(directions), key=directions.count) if directions else 'None'
+        
+        # Update counts to reflect unique events
+        slouch_events = list(unique_slouch.values())
+        imbalance_events = list(unique_imbalance.values())
         
         return {
             'current_status': current_status,

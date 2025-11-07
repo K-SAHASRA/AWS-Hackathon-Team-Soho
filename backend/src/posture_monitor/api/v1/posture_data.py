@@ -101,6 +101,14 @@ async def get_posture_analytics():
         
         events = [parse_dynamodb_item(item) for item in items]
         
+        # Deduplicate events by event_id (mock data has duplicates)
+        unique_events = {}
+        for event in events:
+            if event.event_id not in unique_events:
+                unique_events[event.event_id] = event
+        
+        events = list(unique_events.values())
+        
         # Calculate analytics
         total_slouch_seconds = 0
         slouch_count = 0
