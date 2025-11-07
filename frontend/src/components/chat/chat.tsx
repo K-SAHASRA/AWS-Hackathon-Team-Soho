@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
+import ReactMarkdown from "react-markdown";
 
 interface Message {
   id: string;
@@ -204,9 +205,46 @@ export function Chat() {
                     ))}
                   </div>
                 )}
-                <p className="text-sm whitespace-pre-wrap leading-relaxed">
-                  {message.content}
-                </p>
+                <div className="text-sm leading-relaxed prose prose-sm max-w-none dark:prose-invert">
+                  <ReactMarkdown
+                    components={{
+                      // Style headings
+                      h1: ({ node, ...props }) => (
+                        <h1 className="text-lg font-bold mt-4 mb-2 text-[#0f1d1d]" {...props} />
+                      ),
+                      h2: ({ node, ...props }) => (
+                        <h2 className="text-base font-semibold mt-3 mb-2 text-[#0f1d1d]" {...props} />
+                      ),
+                      h3: ({ node, ...props }) => (
+                        <h3 className="text-sm font-medium mt-2 mb-1 text-[#0f1d1d]" {...props} />
+                      ),
+                      // Style lists
+                      ul: ({ node, ...props }) => (
+                        <ul className="list-disc pl-5 my-2 space-y-1" {...props} />
+                      ),
+                      ol: ({ node, ...props }) => (
+                        <ol className="list-decimal pl-5 my-2 space-y-1" {...props} />
+                      ),
+                      li: ({ node, ...props }) => (
+                        <li className="text-sm" {...props} />
+                      ),
+                      // Style paragraphs
+                      p: ({ node, ...props }) => (
+                        <p className="my-2" {...props} />
+                      ),
+                      // Style strong/bold
+                      strong: ({ node, ...props }) => (
+                        <strong className="font-semibold text-[#0f1d1d]" {...props} />
+                      ),
+                      // Style code
+                      code: ({ node, ...props }) => (
+                        <code className="bg-gray-100 px-1 py-0.5 rounded text-sm" {...props} />
+                      ),
+                    }}
+                  >
+                    {message.content}
+                  </ReactMarkdown>
+                </div>
                 <p
                   className={cn(
                     "text-xs mt-1.5",
