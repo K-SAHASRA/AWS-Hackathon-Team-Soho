@@ -1,0 +1,208 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+import { Send, User } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { cn } from "@/lib/utils";
+
+interface Message {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  timestamp: Date;
+}
+
+export function Chat() {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+  // Auto-scroll to bottom when new messages arrive
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  // Initialize with welcome message
+  useEffect(() => {
+    setMessages([
+      {
+        id: "welcome",
+        role: "assistant",
+        content:
+          "Hello! I'm your Posture Coach. I can help you maintain healthy sitting posture and overall wellness. Feel free to ask me anything about posture, or share your sensor data for analysis!",
+        timestamp: new Date(),
+      },
+    ]);
+  }, []);
+
+  const sendMessage = async () => {
+    if (!input.trim() || isLoading) return;
+
+    const userMessage: Message = {
+      id: Date.now().toString(),
+      role: "user",
+      content: input.trim(),
+      timestamp: new Date(),
+    };
+
+    setMessages((prev) => [...prev, userMessage]);
+    setInput("");
+    setIsLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/api/v1/agents/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message: userMessage.content,
+          session_id: sessionId,
+          agent_name: "PostureCoachAgent",
+          enable_trace: false,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      // Store session ID for subsequent messages
+      if (data.session_id && !sessionId) {
+        setSessionId(data.session_id);
+      }
+
+      const assistantMessage: Message = {
+        id: (Date.now() + 1).toString(),
+        role: "assistant",
+        content: data.response,
+        timestamp: new Date(),
+      };
+
+      setMessages((prev) => [...prev, assistantMessage]);
+    } catch (error) {
+      console.error("Error sending message:", error);
+      const errorMessage: Message = {
+        id: (Date.now() + 1).toString(),
+        role: "assistant",
+        content:
+          "I'm sorry, I'm having trouble connecting to the backend. Please make sure the server is running on port 8000.",
+        timestamp: new Date(),
+      };
+      setMessages((prev) => [...prev, errorMessage]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-[#fdfaf4]">
+      {/* Messages Area */}
+      <ScrollArea className="flex-1 px-4 py-4" ref={scrollAreaRef}>
+        <div className="space-y-4">
+          {messages.map((message) => (
+            <div
+              key={message.id}
+              className={cn(
+                "flex gap-3",
+                message.role === "user" ? "justify-end" : "justify-start"
+              )}
+            >
+              <div
+                className={cn(
+                  "max-w-[75%] rounded-lg px-3 py-2 shadow-sm",
+                  message.role === "user"
+                    ? "bg-[#2d9d9b] text-white"
+                    : "bg-white border border-gray-200 text-[#0f1d1d]"
+                )}
+              >
+                <p className="text-sm whitespace-pre-wrap leading-relaxed">
+                  {message.content}
+                </p>
+                <p
+                  className={cn(
+                    "text-xs mt-1.5",
+                    message.role === "user" ? "text-[#8fc9c8]" : "text-gray-400"
+                  )}
+                >
+                  {message.timestamp.toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </p>
+              </div>
+              {message.role === "user" && (
+                <Avatar className="h-7 w-7 mt-1 flex-shrink-0">
+                  <AvatarFallback className="bg-[#dfd8cf]">
+                    <User className="w-4 h-4 text-[#0f1d1d]" />
+                  </AvatarFallback>
+                </Avatar>
+              )}
+            </div>
+          ))}
+          {isLoading && (
+            <div className="flex gap-3 justify-start">
+              <div className="max-w-[75%] rounded-lg px-3 py-2 bg-white border border-gray-200 shadow-sm">
+                <div className="flex gap-1">
+                  <div className="w-2 h-2 rounded-full bg-[#2d9d9b] animate-bounce" />
+                  <div
+                    className="w-2 h-2 rounded-full bg-[#2d9d9b] animate-bounce"
+                    style={{ animationDelay: "0.2s" }}
+                  />
+                  <div
+                    className="w-2 h-2 rounded-full bg-[#2d9d9b] animate-bounce"
+                    style={{ animationDelay: "0.4s" }}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
+      </ScrollArea>
+
+      {/* Input Area */}
+      <div className="border-t border-gray-200 bg-white px-4 py-4">
+        <div className="relative mb-2">
+          <Textarea
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyPress}
+            placeholder="Ask about your posture or share sensor data..."
+            disabled={isLoading}
+            className="min-h-[52px] max-h-[200px] pr-12 resize-none transition-all text-sm border-gray-300 focus-visible:ring-[#2d9d9b]"
+          />
+          <Button
+            onClick={sendMessage}
+            disabled={isLoading || !input.trim()}
+            size="sm"
+            className="absolute right-2 bottom-2 h-8 w-8 p-0 bg-[#2d9d9b] hover:bg-[#205d5b] text-white"
+          >
+            <Send className="h-4 w-4 text-white" />
+          </Button>
+        </div>
+        <p className="text-xs text-gray-400">
+          Example: "Here's my posture data: acceleration x=0.52, y=-0.16,
+          z=1.00, pressure p1=101.2, p2=99.8, p3=102.5, p4=100.7"
+        </p>
+      </div>
+    </div>
+  );
+}

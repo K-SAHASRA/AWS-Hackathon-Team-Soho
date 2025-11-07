@@ -1,6 +1,10 @@
-import { PostureMonitorApp } from "@/components/posture-monitor-app";
+import { InterfaceLayout } from "@/components/interface/interface-layout";
 
 export default function Home() {
-  return <PostureMonitorApp />;
+  return (
+    <div className="h-full">
+      <InterfaceLayout />
+    </div>
+  );
 }
 
