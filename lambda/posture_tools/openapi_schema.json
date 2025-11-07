@@ -1,0 +1,250 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Posture Coach Tools API",
+    "version": "1.0.0",
+    "description": "Action Group tools for Posture Coach Agent to access real-time posture data and generate recommendations"
+  },
+  "paths": {
+    "/current-status": {
+      "get": {
+        "summary": "Get Current Posture Status",
+        "description": "Retrieves the user's current posture status and most recent sensor data",
+        "operationId": "getCurrentPostureStatus",
+        "parameters": [
+          {
+            "name": "time_window_minutes",
+            "in": "query",
+            "description": "Time window in minutes to consider for current status",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current posture status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "current_status": {
+                      "type": "string",
+                      "enum": ["slouch", "neutral", "good", "pressure_imbalance", "no_data"],
+                      "description": "Current posture classification"
+                    },
+                    "duration_in_current_state_minutes": {
+                      "type": "number",
+                      "description": "Minutes in current posture state"
+                    },
+                    "current_pressure": {
+                      "type": "object",
+                      "properties": {
+                        "p1": {"type": "number"},
+                        "p2": {"type": "number"},
+                        "p3": {"type": "number"},
+                        "p4": {"type": "number"}
+                      }
+                    },
+                    "current_acceleration": {
+                      "type": "object",
+                      "properties": {
+                        "x": {"type": "number"},
+                        "y": {"type": "number"},
+                        "z": {"type": "number"}
+                      }
+                    },
+                    "tilt_angle": {
+                      "type": "number",
+                      "description": "Forward tilt angle in degrees"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "alert_level": {
+                      "type": "string",
+                      "enum": ["none", "warning", "critical"]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/history": {
+      "get": {
+        "summary": "Get Posture History",
+        "description": "Retrieves historical posture events",
+        "operationId": "getPostureHistory",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum number of events to return",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50
+            }
+          },
+          {
+            "name": "event_types",
+            "in": "query",
+            "description": "Comma-separated list of event types to filter (Slouch,Pressure Imbalance)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Posture history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "event_id": {"type": "string"},
+                          "type": {"type": "string"},
+                          "start_time": {"type": "string", "format": "date-time"},
+                          "end_time": {"type": "string", "format": "date-time"},
+                          "duration_hours": {"type": "number"},
+                          "duration_minutes": {"type": "number"},
+                          "direction": {"type": "string"}
+                        }
+                      }
+                    },
+                    "total_count": {
+                      "type": "integer"
+                    },
+                    "date_range": {
+                      "type": "object",
+                      "properties": {
+                        "start": {"type": "string", "format": "date-time"},
+                        "end": {"type": "string", "format": "date-time"}
+                      }
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/recommendations": {
+      "post": {
+        "summary": "Get Personalized Recommendations",
+        "description": "Generates personalized posture recommendations based on current and historical data",
+        "operationId": "getPersonalizedRecommendations",
+        "parameters": [
+          {
+            "name": "focus_area",
+            "in": "query",
+            "description": "Area to focus recommendations on",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["slouch", "imbalance", "breaks", "all"],
+              "default": "all"
+            }
+          },
+          {
+            "name": "time_context",
+            "in": "query",
+            "description": "Time context for recommendations",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["now", "today", "general"],
+              "default": "now"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Personalized recommendations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "immediate_actions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "priority": {"type": "string"},
+                          "action": {"type": "string"},
+                          "reason": {"type": "string"},
+                          "expected_benefit": {"type": "string"}
+                        }
+                      }
+                    },
+                    "exercises": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {"type": "string"},
+                          "description": {"type": "string"},
+                          "duration_minutes": {"type": "number"},
+                          "frequency": {"type": "string"}
+                        }
+                      }
+                    },
+                    "ergonomic_adjustments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "item": {"type": "string"},
+                          "current_issue": {"type": "string"},
+                          "suggested_adjustment": {"type": "string"}
+                        }
+                      }
+                    },
+                    "break_schedule": {
+                      "type": "object",
+                      "properties": {
+                        "recommended_interval_minutes": {"type": "number"},
+                        "break_duration_minutes": {"type": "number"},
+                        "next_break_in_minutes": {"type": "number"},
+                        "reason": {"type": "string"}
+                      }
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
