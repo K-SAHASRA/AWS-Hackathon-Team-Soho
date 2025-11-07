@@ -86,119 +86,131 @@ def lambda_handler(event, context):
 def get_current_posture_status(params: Dict) -> Dict:
     """
     Tool 1: Get Current Posture Status
-    Retrieves the most recent posture data (optimized for real-time streaming)
+    Analyzes recent posture events to determine current state
     """
     print(f"Getting current posture status with params: {params}")
     
     time_window_minutes = int(params.get('time_window_minutes', 5))
     
     try:
-        # Calculate time window for filtering recent data
         from datetime import datetime, timedelta
         now = datetime.utcnow()
         time_threshold = now - timedelta(minutes=time_window_minutes)
         time_threshold_str = time_threshold.isoformat() + 'Z'
         
-        # Query recent data only - much faster than scanning entire table
-        # Using scan with filter for now, but should use Query with GSI for production
+        # Get recent events from PostureEvents (the REAL data source)
         response = dynamodb.scan(
-            TableName='PostureData',
-            FilterExpression='#ts > :time_threshold',
-            ExpressionAttributeNames={
-                '#ts': 'timestamp'
-            },
+            TableName='PostureEvents',
+            FilterExpression='start_time > :time_threshold',
             ExpressionAttributeValues={
                 ':time_threshold': {'S': time_threshold_str}
             },
-            Limit=50  # Limit to recent 50 records
+            Limit=50
         )
         
         items = response.get('Items', [])
         
+        # If no recent events, get the most recent ones
         if not items:
-            # If no data in time window, get the absolute latest
-            print(f"No data in last {time_window_minutes} minutes, fetching latest available")
+            print(f"No events in last {time_window_minutes} minutes, fetching recent events")
             response = dynamodb.scan(
-                TableName='PostureData',
-                Limit=10
+                TableName='PostureEvents',
+                Limit=20
             )
             items = response.get('Items', [])
-            print(f"Fallback found {len(items)} items")
         
         if not items:
             return {
                 'current_status': 'no_data',
-                'message': 'No posture data available in database',
-                'timestamp': datetime.utcnow().isoformat() + 'Z'
+                'message': 'No posture events recorded yet',
+                'timestamp': now.isoformat() + 'Z'
             }
         
-        # Get the most recent item (sort by timestamp)
-        sorted_items = sorted(items, key=lambda x: x.get('timestamp', {}).get('S', ''), reverse=True)
-        latest = sorted_items[0]
+        # Sort by start_time (most recent first)
+        sorted_items = sorted(items, key=lambda x: x.get('start_time', {}).get('S', ''), reverse=True)
         
-        # Parse the data
-        status = latest.get('status', {}).get('S', 'unknown')
-        timestamp_str = latest.get('timestamp', {}).get('S', '')
+        # Analyze recent events
+        slouch_events = []
+        imbalance_events = []
         
-        # Calculate age of data
+        for item in sorted_items[:10]:  # Analyze last 10 events
+            event_type = item.get('type', {}).get('S', '')
+            start_time = item.get('start_time', {}).get('S', '')
+            end_time = item.get('end_time', {}).get('S', '')
+            duration_s = int(item.get('duration_s', {}).get('N', 0))
+            
+            try:
+                start_dt = datetime.fromisoformat(start_time.replace('Z', '+00:00'))
+                end_dt = datetime.fromisoformat(end_time.replace('Z', '+00:00'))
+                
+                # Check if event is currently active (end_time is recent)
+                age_minutes = (datetime.now(end_dt.tzinfo) - end_dt).total_seconds() / 60
+                
+                if event_type == 'Slouch':
+                    slouch_events.append({'duration_s': duration_s, 'age_minutes': age_minutes, 'end_time': end_time})
+                elif event_type == 'Pressure Imbalance':
+                    direction = item.get('direction', {}).get('S', 'Unknown')
+                    imbalance_events.append({'duration_s': duration_s, 'age_minutes': age_minutes, 'direction': direction, 'end_time': end_time})
+            except Exception as e:
+                print(f"Error parsing event: {e}")
+                continue
+        
+        # Determine current status based on most recent events
+        most_recent = sorted_items[0]
+        most_recent_type = most_recent.get('type', {}).get('S', '')
+        most_recent_end = most_recent.get('end_time', {}).get('S', '')
+        
         try:
-            data_time = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
-            age_minutes = (datetime.now(data_time.tzinfo) - data_time).total_seconds() / 60
-            print(f"Data age: {age_minutes:.1f} minutes")
-        except Exception as e:
-            print(f"Could not calculate data age: {e}")
-            age_minutes = 0
+            end_dt = datetime.fromisoformat(most_recent_end.replace('Z', '+00:00'))
+            minutes_since_last = (datetime.now(end_dt.tzinfo) - end_dt).total_seconds() / 60
+        except:
+            minutes_since_last = 999
         
-        tilt_angle = float(latest.get('tilt_angle', {}).get('N', 0))
-        
-        # Get pressure data
-        pressure_map = latest.get('pressure', {}).get('M', {})
-        pressure = {
-            'p1': float(pressure_map.get('p1', {}).get('N', 0)),
-            'p2': float(pressure_map.get('p2', {}).get('N', 0)),
-            'p3': float(pressure_map.get('p3', {}).get('N', 0)),
-            'p4': float(pressure_map.get('p4', {}).get('N', 0))
-        }
-        
-        # Get acceleration data
-        accel_map = latest.get('acceleration', {}).get('M', {})
-        acceleration = {
-            'x': float(accel_map.get('x', {}).get('N', 0)),
-            'y': float(accel_map.get('y', {}).get('N', 0)),
-            'z': float(accel_map.get('z', {}).get('N', 0))
-        }
-        
-        # Calculate duration in current state (simplified - in production would track state changes)
-        duration_minutes = 5  # Placeholder
-        
-        # Determine alert level
-        alert_level = 'none'
-        if status == 'slouch' and tilt_angle > 20:
+        # Determine current state
+        if minutes_since_last < 2:
+            # Recent event, likely still in that state
+            current_status = 'slouching' if most_recent_type == 'Slouch' else 'pressure_imbalance'
             alert_level = 'warning'
-        elif status == 'slouch' and tilt_angle > 30:
-            alert_level = 'critical'
+        elif slouch_events and slouch_events[0]['age_minutes'] < 10:
+            current_status = 'recently_slouched'
+            alert_level = 'info'
+        elif imbalance_events and imbalance_events[0]['age_minutes'] < 10:
+            current_status = 'recently_imbalanced'
+            alert_level = 'info'
+        else:
+            current_status = 'good'
+            alert_level = 'none'
         
-        # Add data freshness info
-        data_freshness = "current" if age_minutes < 5 else f"from {age_minutes:.0f} minutes ago"
+        # Summary stats
+        total_slouch_time = sum(e['duration_s'] for e in slouch_events) / 60  # in minutes
+        total_imbalance_time = sum(e['duration_s'] for e in imbalance_events) / 60
+        
+        # Most common imbalance direction
+        directions = [e['direction'] for e in imbalance_events]
+        common_direction = max(set(directions), key=directions.count) if directions else 'None'
         
         return {
-            'current_status': status,
-            'duration_in_current_state_minutes': duration_minutes,
-            'current_pressure': pressure,
-            'current_acceleration': acceleration,
-            'tilt_angle': tilt_angle,
-            'timestamp': timestamp_str,
-            'data_age_minutes': round(age_minutes, 1),
+            'current_status': current_status,
             'alert_level': alert_level,
-            'message': f'Posture is {status} with tilt angle of {tilt_angle:.1f} degrees (data {data_freshness})'
+            'recent_slouch_events': len(slouch_events),
+            'recent_imbalance_events': len(imbalance_events),
+            'total_slouch_minutes': round(total_slouch_time, 1),
+            'total_imbalance_minutes': round(total_imbalance_time, 1),
+            'common_imbalance_direction': common_direction,
+            'minutes_since_last_event': round(minutes_since_last, 1),
+            'last_event_type': most_recent_type,
+            'timestamp': now.isoformat() + 'Z',
+            'message': f'Status: {current_status}. Found {len(slouch_events)} slouch and {len(imbalance_events)} imbalance events in recent activity.'
         }
     
     except Exception as e:
         print(f"Error getting current status: {str(e)}")
+        import traceback
+        traceback.print_exc()
         return {
             'error': str(e),
             'current_status': 'error',
-            'message': 'Failed to retrieve current posture data'
+            'message': 'Failed to analyze posture events'
         }
 
 
