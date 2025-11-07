@@ -10,6 +10,7 @@ import logging
 import boto3
 import os
 from collections import defaultdict
+from .posture_data_helpers import merge_overlapping_events, merge_overlapping_by_direction
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/posture", tags=["posture"])
@@ -113,15 +114,29 @@ async def get_posture_analytics():
         events = list(unique_events.values())
         logger.info(f"Deduplicated from {len(items)} to {len(events)} unique events")
         
-        # Calculate analytics
-        total_slouch_seconds = 0
-        slouch_count = 0
-        pressure_left_seconds = 0
-        pressure_right_seconds = 0
-        pressure_imbalance_count = 0
-        long_sessions = []
+        # Convert to dict format for overlap merging
+        events_dict = []
+        for event in events:
+            events_dict.append({
+                'event_id': event.event_id,
+                'type': event.type,
+                'start_time': event.start_time,
+                'end_time': event.end_time,
+                'duration_s': event.duration_s,
+                'direction': event.direction
+            })
+        
+        # MERGE OVERLAPPING EVENTS - This fixes "41h in 24h" problem!
+        total_slouch_hours = merge_overlapping_events(events_dict, "Slouch")
+        pressure_left_hours = merge_overlapping_by_direction(events_dict, "Pressure Imbalance", "Left")
+        pressure_right_hours = merge_overlapping_by_direction(events_dict, "Pressure Imbalance", "Right")
+        
+        # Count events
+        slouch_count = sum(1 for e in events if e.type == "Slouch")
+        pressure_imbalance_count = sum(1 for e in events if e.type == "Pressure Imbalance")
         
         events_by_type = defaultdict(int)
+        long_sessions = []
         events_timeline = []
         
         # Long session threshold: 45 minutes = 2700 seconds
@@ -129,17 +144,6 @@ async def get_posture_analytics():
         
         for event in events:
             events_by_type[event.type] += 1
-            
-            if event.type == "Slouch":
-                total_slouch_seconds += event.duration_s
-                slouch_count += 1
-                
-            elif event.type == "Pressure Imbalance":
-                pressure_imbalance_count += 1
-                if event.direction == "Left":
-                    pressure_left_seconds += event.duration_s
-                elif event.direction == "Right":
-                    pressure_right_seconds += event.duration_s
             
             # Check for long sessions
             if event.duration_s >= LONG_SESSION_THRESHOLD:
@@ -164,10 +168,10 @@ async def get_posture_analytics():
         events_timeline.sort(key=lambda x: x['start_time'])
         
         analytics = PostureAnalytics(
-            total_slouch_time_hours=round(total_slouch_seconds / 3600, 2),
+            total_slouch_time_hours=round(total_slouch_hours, 2),
             total_slouch_events=slouch_count,
-            pressure_imbalance_left_hours=round(pressure_left_seconds / 3600, 2),
-            pressure_imbalance_right_hours=round(pressure_right_seconds / 3600, 2),
+            pressure_imbalance_left_hours=round(pressure_left_hours, 2),
+            pressure_imbalance_right_hours=round(pressure_right_hours, 2),
             total_pressure_imbalance_events=pressure_imbalance_count,
             long_sessions_count=len(long_sessions),
             long_sessions_total_hours=round(sum(s['duration_hours'] for s in long_sessions), 2),
@@ -175,7 +179,7 @@ async def get_posture_analytics():
             events_timeline=events_timeline
         )
         
-        logger.info(f"Calculated analytics for {len(events)} events")
+        logger.info(f"✅ MERGED Analytics: {total_slouch_hours:.1f}h slouch, {pressure_left_hours + pressure_right_hours:.1f}h imbalance (from {len(events)} events)")
         return analytics
         
     except Exception as e:
