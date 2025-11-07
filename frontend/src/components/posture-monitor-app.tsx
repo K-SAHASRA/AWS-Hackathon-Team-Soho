@@ -238,10 +238,6 @@ export function PostureMonitorApp() {
                 <Send className="w-4 h-4" />
               </Button>
             </div>
-            <p className="text-xs text-gray-400 mt-2">
-              Example: "Here's my posture data: acceleration x=0.52, y=-0.16,
-              z=1.00, pressure p1=101.2, p2=99.8, p3=102.5, p4=100.7"
-            </p>
           </div>
         </div>
       </div>

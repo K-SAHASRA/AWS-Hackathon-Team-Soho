@@ -66,7 +66,7 @@ export function InterfaceLayout({ userId }: InterfaceLayoutProps) {
           className="flex flex-1 h-full relative min-h-0 overflow-hidden"
         >
           {/* Visualization Panel (Left) - Real Analytics */}
-          <div className="flex-1 min-w-0 relative h-full bg-[#fdfaf4] border-r border-gray-200 overflow-y-auto">
+          <div className="flex-1 min-w-0 relative h-full bg-white border-r border-gray-200 overflow-y-auto">
             <div className="p-6">
               <PostureAnalytics />
             </div>
