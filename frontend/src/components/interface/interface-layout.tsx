@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Header } from "./header";
 import { Chat } from "../chat/chat";
+import { PostureAnalytics } from "../analytics/posture-analytics";
 
 interface InterfaceLayoutProps {
   userId?: string;
@@ -64,16 +65,10 @@ export function InterfaceLayout({ userId }: InterfaceLayoutProps) {
           ref={containerRef}
           className="flex flex-1 h-full relative min-h-0 overflow-hidden"
         >
-          {/* Visualization Panel (Left) - Blank for now */}
-          <div className="flex-1 min-w-0 relative h-full bg-white border-r border-gray-200">
-            <div className="h-full flex items-center justify-center text-gray-400">
-              <div className="text-center">
-                <div className="text-6xl mb-4">📊</div>
-                <p className="text-lg font-medium">Visualization Area</p>
-                <p className="text-sm mt-2">
-                  Future home of posture data visualization
-                </p>
-              </div>
+          {/* Visualization Panel (Left) - Real Analytics */}
+          <div className="flex-1 min-w-0 relative h-full bg-[#fdfaf4] border-r border-gray-200 overflow-y-auto">
+            <div className="p-6">
+              <PostureAnalytics />
             </div>
           </div>
 
