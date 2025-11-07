@@ -93,20 +93,74 @@ def detect_posture_events(data):
 def lambda_handler(event, context):
     try:
         logger.info("Starting posture event detection")
+        logger.info(f"Received event: {json.dumps(event)}")
 
-        # For now, load mock data from file in Lambda package
-        with open("/var/task/mock_dataset.json") as f:
-            data = json.load(f)
+        # Check if we received real streaming data
+        data = None
+        
+        # Option 1: Kinesis Data Stream event
+        if 'Records' in event and event['Records']:
+            logger.info("✅ Processing Kinesis/Stream records (REAL DATA)")
+            data = []
+            for record in event['Records']:
+                if 'kinesis' in record:
+                    # Kinesis record
+                    import base64
+                    payload = json.loads(base64.b64decode(record['kinesis']['data']))
+                    data.append(payload)
+                elif 'body' in record:
+                    # SQS/SNS record
+                    payload = json.loads(record['body'])
+                    data.append(payload)
+                else:
+                    # Direct record
+                    data.append(record)
+            
+            logger.info(f"Extracted {len(data)} sensor readings from stream")
+        
+        # Option 2: Direct API invoke with sensor data
+        elif 'sensor_data' in event:
+            logger.info("✅ Processing direct sensor data (REAL DATA)")
+            data = event['sensor_data']
+        
+        # Option 3: Body contains sensor readings (API Gateway)
+        elif 'body' in event:
+            logger.info("✅ Processing API Gateway event (REAL DATA)")
+            body = json.loads(event['body']) if isinstance(event['body'], str) else event['body']
+            data = body.get('sensor_data', body.get('data', body))
+        
+        # Fallback: Use mock data ONLY if no real data received
+        if not data or len(data) == 0:
+            logger.warning("⚠️  NO REAL DATA RECEIVED - Using mock dataset as fallback")
+            with open("/var/task/mock_dataset.json") as f:
+                data = json.load(f)
+        else:
+            logger.info(f"✅ Processing {len(data)} REAL sensor readings")
+
+        # Ensure data is a list
+        if not isinstance(data, list):
+            data = [data]
 
         events = detect_posture_events(data)
+        
+        logger.info(f"Detected {len(events)} posture events")
 
         # Store each detected event
+        stored_count = 0
         for e in events:
             e["event_id"] = str(uuid.uuid4())
             item = to_decimal(e)
             table.put_item(Item=item)
+            stored_count += 1
 
-        response_body = {"labels": events}
+        logger.info(f"✅ Stored {stored_count} new events")
+
+        response_body = {
+            "labels": events,
+            "stored": stored_count,
+            "total_detected": len(events),
+            "data_source": "real_stream" if ('Records' in event or 'sensor_data' in event or ('body' in event and event.get('body'))) else "mock_fallback"
+        }
 
         return {
             "statusCode": 200,
