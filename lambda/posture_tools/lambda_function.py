@@ -117,19 +117,19 @@ def get_current_posture_status(params: Dict) -> Dict:
         
         if not items:
             # If no data in time window, get the absolute latest
-            print(f"No data in last {time_window_minutes} minutes, fetching latest")
+            print(f"No data in last {time_window_minutes} minutes, fetching latest available")
             response = dynamodb.scan(
                 TableName='PostureData',
-                Limit=1,
-                ScanIndexForward=False
+                Limit=10
             )
             items = response.get('Items', [])
+            print(f"Fallback found {len(items)} items")
         
         if not items:
             return {
                 'current_status': 'no_data',
-                'message': 'No recent posture data available',
-                'timestamp': datetime.utcnow().isoformat()
+                'message': 'No posture data available in database',
+                'timestamp': datetime.utcnow().isoformat() + 'Z'
             }
         
         # Get the most recent item (sort by timestamp)
@@ -139,6 +139,16 @@ def get_current_posture_status(params: Dict) -> Dict:
         # Parse the data
         status = latest.get('status', {}).get('S', 'unknown')
         timestamp_str = latest.get('timestamp', {}).get('S', '')
+        
+        # Calculate age of data
+        try:
+            data_time = datetime.fromisoformat(timestamp_str.replace('Z', '+00:00'))
+            age_minutes = (datetime.now(data_time.tzinfo) - data_time).total_seconds() / 60
+            print(f"Data age: {age_minutes:.1f} minutes")
+        except Exception as e:
+            print(f"Could not calculate data age: {e}")
+            age_minutes = 0
+        
         tilt_angle = float(latest.get('tilt_angle', {}).get('N', 0))
         
         # Get pressure data
@@ -168,6 +178,9 @@ def get_current_posture_status(params: Dict) -> Dict:
         elif status == 'slouch' and tilt_angle > 30:
             alert_level = 'critical'
         
+        # Add data freshness info
+        data_freshness = "current" if age_minutes < 5 else f"from {age_minutes:.0f} minutes ago"
+        
         return {
             'current_status': status,
             'duration_in_current_state_minutes': duration_minutes,
@@ -175,8 +188,9 @@ def get_current_posture_status(params: Dict) -> Dict:
             'current_acceleration': acceleration,
             'tilt_angle': tilt_angle,
             'timestamp': timestamp_str,
+            'data_age_minutes': round(age_minutes, 1),
             'alert_level': alert_level,
-            'message': f'Current posture is {status} with tilt angle of {tilt_angle:.1f} degrees'
+            'message': f'Posture is {status} with tilt angle of {tilt_angle:.1f} degrees (data {data_freshness})'
         }
     
     except Exception as e:
