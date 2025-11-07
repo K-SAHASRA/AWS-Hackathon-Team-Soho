@@ -86,20 +86,44 @@ def lambda_handler(event, context):
 def get_current_posture_status(params: Dict) -> Dict:
     """
     Tool 1: Get Current Posture Status
-    Retrieves the most recent posture data
+    Retrieves the most recent posture data (optimized for real-time streaming)
     """
     print(f"Getting current posture status with params: {params}")
     
     time_window_minutes = int(params.get('time_window_minutes', 5))
     
     try:
-        # Get most recent data from PostureData table
+        # Calculate time window for filtering recent data
+        from datetime import datetime, timedelta
+        now = datetime.utcnow()
+        time_threshold = now - timedelta(minutes=time_window_minutes)
+        time_threshold_str = time_threshold.isoformat() + 'Z'
+        
+        # Query recent data only - much faster than scanning entire table
+        # Using scan with filter for now, but should use Query with GSI for production
         response = dynamodb.scan(
             TableName='PostureData',
-            Limit=10
+            FilterExpression='#ts > :time_threshold',
+            ExpressionAttributeNames={
+                '#ts': 'timestamp'
+            },
+            ExpressionAttributeValues={
+                ':time_threshold': {'S': time_threshold_str}
+            },
+            Limit=50  # Limit to recent 50 records
         )
         
         items = response.get('Items', [])
+        
+        if not items:
+            # If no data in time window, get the absolute latest
+            print(f"No data in last {time_window_minutes} minutes, fetching latest")
+            response = dynamodb.scan(
+                TableName='PostureData',
+                Limit=1,
+                ScanIndexForward=False
+            )
+            items = response.get('Items', [])
         
         if not items:
             return {
@@ -167,18 +191,30 @@ def get_current_posture_status(params: Dict) -> Dict:
 def get_posture_history(params: Dict) -> Dict:
     """
     Tool 2: Get Posture History
-    Retrieves historical posture events
+    Retrieves historical posture events (optimized for large datasets)
     """
     print(f"Getting posture history with params: {params}")
     
     limit = int(params.get('limit', 50))
     event_types = params.get('event_types', '').split(',') if params.get('event_types') else None
     
+    # Time-based filtering for recent history (default: last 24 hours)
+    time_window_hours = int(params.get('time_window_hours', 24))
+    
     try:
-        # Get events from PostureEvents table
+        from datetime import datetime, timedelta
+        now = datetime.utcnow()
+        time_threshold = now - timedelta(hours=time_window_hours)
+        time_threshold_str = time_threshold.isoformat() + 'Z'
+        
+        # Filter for recent events only - critical for large streaming datasets
         response = dynamodb.scan(
             TableName='PostureEvents',
-            Limit=limit
+            FilterExpression='start_time > :time_threshold',
+            ExpressionAttributeValues={
+                ':time_threshold': {'S': time_threshold_str}
+            },
+            Limit=min(limit * 2, 100)  # Get extra to account for filtering
         )
         
         items = response.get('Items', [])
