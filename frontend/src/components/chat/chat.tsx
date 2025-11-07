@@ -13,6 +13,13 @@ interface Message {
   role: "user" | "assistant";
   content: string;
   timestamp: Date;
+  toolsUsed?: string[];
+}
+
+interface ToolActivity {
+  tool: string;
+  status: "calling" | "completed";
+  timestamp: Date;
 }
 
 export function Chat() {
@@ -20,10 +27,17 @@ export function Chat() {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [toolActivity, setToolActivity] = useState<ToolActivity[]>([]);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+  const toolNameMap: { [key: string]: string } = {
+    "/current-status": "📊 Get Current Posture Status",
+    "/history": "📅 Get Posture History",
+    "/recommendations": "💡 Get Personalized Recommendations",
+  };
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -56,6 +70,20 @@ export function Chat() {
     setMessages((prev) => [...prev, userMessage]);
     setInput("");
     setIsLoading(true);
+    setToolActivity([]);
+
+    // Show "thinking" state
+    setTimeout(() => {
+      if (isLoading) {
+        setToolActivity([
+          {
+            tool: "🤔 Analyzing your question...",
+            status: "calling",
+            timestamp: new Date(),
+          },
+        ]);
+      }
+    }, 500);
 
     try {
       const response = await fetch(`${API_URL}/api/v1/agents/chat`, {
@@ -67,7 +95,7 @@ export function Chat() {
           message: userMessage.content,
           session_id: sessionId,
           agent_name: "PostureCoachAgent",
-          enable_trace: false,
+          enable_trace: true, // Enable trace to get tool info
         }),
       });
 
@@ -82,11 +110,41 @@ export function Chat() {
         setSessionId(data.session_id);
       }
 
+      // Extract tool usage from trace if available
+      const toolsUsed: string[] = [];
+      if (data.trace) {
+        // Parse trace to find tool invocations
+        const traceStr = JSON.stringify(data.trace);
+        if (traceStr.includes("/current-status")) {
+          toolsUsed.push("📊 Fetched Current Posture Status");
+        }
+        if (traceStr.includes("/history")) {
+          toolsUsed.push("📅 Retrieved Posture History");
+        }
+        if (traceStr.includes("/recommendations")) {
+          toolsUsed.push("💡 Generated Recommendations");
+        }
+      }
+
+      // Update tool activity to show what was used
+      if (toolsUsed.length > 0) {
+        setToolActivity(
+          toolsUsed.map((tool) => ({
+            tool,
+            status: "completed" as const,
+            timestamp: new Date(),
+          }))
+        );
+        // Keep tool activity visible briefly
+        setTimeout(() => setToolActivity([]), 3000);
+      }
+
       const assistantMessage: Message = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
         content: data.response,
         timestamp: new Date(),
+        toolsUsed: toolsUsed.length > 0 ? toolsUsed : undefined,
       };
 
       setMessages((prev) => [...prev, assistantMessage]);
@@ -133,6 +191,19 @@ export function Chat() {
                     : "bg-white border border-gray-200 text-[#0f1d1d]"
                 )}
               >
+                {/* Tool Usage Badge for assistant messages */}
+                {message.role === "assistant" && message.toolsUsed && message.toolsUsed.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    {message.toolsUsed.map((tool, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 border border-green-200"
+                      >
+                        {tool}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <p className="text-sm whitespace-pre-wrap leading-relaxed">
                   {message.content}
                 </p>
@@ -158,7 +229,38 @@ export function Chat() {
             </div>
           ))}
           {isLoading && (
-            <div className="flex gap-3 justify-start">
+            <div className="flex flex-col gap-2 justify-start">
+              {/* Tool Activity Indicators */}
+              {toolActivity.length > 0 && (
+                <div className="max-w-[75%] rounded-lg px-3 py-2 bg-blue-50 border border-blue-200 shadow-sm">
+                  <div className="space-y-2">
+                    {toolActivity.map((activity, idx) => (
+                      <div key={idx} className="flex items-center gap-2 text-sm">
+                        {activity.status === "calling" ? (
+                          <div className="flex gap-1">
+                            <div className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
+                            <div
+                              className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"
+                              style={{ animationDelay: "0.2s" }}
+                            />
+                            <div
+                              className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"
+                              style={{ animationDelay: "0.4s" }}
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-green-600">✓</span>
+                        )}
+                        <span className="text-blue-800 font-medium">
+                          {activity.tool}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              
+              {/* Typing Indicator */}
               <div className="max-w-[75%] rounded-lg px-3 py-2 bg-white border border-gray-200 shadow-sm">
                 <div className="flex gap-1">
                   <div className="w-2 h-2 rounded-full bg-[#2d9d9b] animate-bounce" />
