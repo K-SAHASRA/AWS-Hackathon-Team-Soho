@@ -107,3 +107,4 @@ def merge_overlapping_by_direction(events: List[Dict[str, Any]], event_type: str
     
     return total_hours
 
+
